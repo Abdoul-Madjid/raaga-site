@@ -155,4 +155,31 @@ async function pro(){
  const w=el('div');
  if(!['pdg','admin'].includes(role)){w.append(el('p',{class:'mut'},'Espace réservé à la direction.'));return w}
  const now=new Date(),sod=new Date(now.getFullYear(),now.getMonth(),now.getDate());
- const R={'0'
+ const R={'0'':[sod,now],'1':[new Date(sod-864e5),sod],'7':[new Date(now-7*864e5),now],'30':[new Date(now-30*864e5),now],'y':[new Date(now.getFullYear(),0,1),now]}[pf.p];
+ let q=sb.from('orders').select('id,total,statut,city_id,shop_id,buyer_id,created_at').gte('created_at',R[0].toISOString()).lt('created_at',new Date(+R[1]+1000).toISOString()).limit(2000);
+ if(pf.c)q=q.eq('city_id',+pf.c);
+ const[o,sh,co,dl]=await Promise.all([q,sb.from('shops').select('id,nom,verifie,city_id'),sb.from('couriers').select('profile_id,disponible'),sb.from('deliveries').select('statut')]);
+ if(o.error)throw o.error;
+ const ords=o.data||[],shops=sh.data||[],ok=ords.filter(x=>['livree','terminee'].includes(x.statut)),vivantes=ords.filter(x=>!['annulee','refusee'].includes(x.statut));
+ const ca=ok.reduce((s,x)=>s+x.total,0),cn=n=>(cities.find(c=>c.id===n)||{}).nom||'Non précisée';
+ const kpi=(l,v)=>el('div',{class:'box',style:'margin:0'},el('div',{class:'mut'},l),el('b',{style:'font-size:18px'},v));
+ const dls=dl.data||[],liv=dls.filter(x=>x.statut==='livree').length,enc=dls.filter(x=>['attribuee','recuperee','en_cours'].includes(x.statut)).length,ech=dls.filter(x=>x.statut==='echec').length;
+ const sel=(k,opts)=>el('select',{onchange:e=>{pf[k]=e.target.value;render()}},opts.map(([v,l])=>el('option',{value:v,selected:String(pf[k])===String(v)},l)));
+ w.append(el('h2',{},'Direction'),el('div',{style:'display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px'},sel('p',[['0','Aujourd’hui'],['1','Hier'],['7','7 derniers jours'],['30','30 derniers jours'],['y','Cette année']]),sel('c',[['','Toutes les villes'],...cities.map(c=>[c.id,c.nom])])),
+  el('div',{style:'display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px'},kpi('Chiffre d’affaires (livré)',fcfa(ca)),kpi('Commandes',vivantes.length),kpi('Clients actifs',new Set(ords.map(x=>x.buyer_id)).size),kpi('Boutiques',shops.length),kpi('Vendeurs avec ventes',new Set(ok.map(x=>x.shop_id)).size),kpi('Livreurs (dispo.)',(co.data||[]).length+' ('+(co.data||[]).filter(x=>x.disponible).length+')'),kpi('Livraisons faites / en cours',liv+' / '+enc),kpi('Échecs de livraison',ech)));
+ const by={};ok.forEach(x=>{const k=x.city_id||0;(by[k]=by[k]||{n:0,t:0}).n++;by[k].t+=x.total});
+ w.append(el('div',{class:'box'},el('h2',{},'Performance par ville'),Object.keys(by).length?Object.entries(by).sort((a,b)=>b[1].t-a[1].t).map(([k,v])=>el('div',{class:'row'},el('span',{},cn(+k)),el('span',{},v.n+' · '+fcfa(v.t)))):el('p',{class:'mut'},'Aucune vente livrée sur cette période.')));
+ const bs={};ok.forEach(x=>{(bs[x.shop_id]=bs[x.shop_id]||0);bs[x.shop_id]+=x.total});
+ w.append(el('div',{class:'box'},el('h2',{},'Classement des boutiques'),Object.keys(bs).length?Object.entries(bs).sort((a,b)=>b[1]-a[1]).slice(0,5).map(([k,v],i)=>el('div',{class:'row'},el('span',{},(i+1)+'. '+((shops.find(s=>s.id===k)||{}).nom||'?')),el('span',{},fcfa(v)))):el('p',{class:'mut'},'Aucune vente livrée sur cette période.')));
+ const nv=shops.filter(s=>!s.verifie);
+ w.append(el('div',{class:'box'},el('h2',{},'Boutiques à vérifier'),nv.length?nv.map(s=>el('div',{class:'row'},el('span',{},s.nom+' · '+cn(s.city_id)),el('button',{class:'btn sm',onclick:async()=>{const r=await sb.from('shops').update({verifie:true}).eq('id',s.id);r.error?err(r.error):(toast('Boutique vérifiée'),render())}},'Vérifier'))):el('p',{class:'mut'},'Toutes les boutiques sont vérifiées.')));
+ w.append(el('p',{class:'mut'},'Chiffres calculés sur les vraies commandes de la base (2000 commandes maximum par affichage).'));return w}
+
+/* ---------- Démarrage ---------- */
+$('#q').addEventListener('input',()=>{clearTimeout($('#q').t);$('#q').t=setTimeout(()=>{if(view==='home')render()},350)});
+sb.auth.onAuthStateChange(async(_e,s)=>{me=s?s.user:null;await loadShop();render()});
+(async()=>{try{const[c,v]=await Promise.all([sb.from('categories').select('id,nom').is('parent_id',null).order('id'),sb.from('cities').select('id,nom').eq('actif',true).order('nom')]);cats=c.data||[];cities=v.data||[];
+ const{data}=await sb.auth.getSession();me=data.session?data.session.user:null;await loadShop()}catch(e){}render()})();
+</script>
+</body>
+</html>
